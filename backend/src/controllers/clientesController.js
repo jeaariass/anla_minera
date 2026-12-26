@@ -1,5 +1,5 @@
 // backend/src/controllers/clientesController.js
-const { PrismaClient }              = require("@prisma/client");
+const { PrismaClient, Prisma }      = require("@prisma/client");
 const fs                            = require("fs");
 const prisma                        = new PrismaClient();
 const { generarCertificadoExcel }   = require("../services/certificadoExcelService");
@@ -303,9 +303,11 @@ const listarCertificados = async (req, res) => {
   try {
     const { tituloMineroId, limit = 200 } = req.query;
 
-    const where = tituloMineroId ? `WHERE co."tituloMineroId" = '${tituloMineroId}'` : '';
+    const where = tituloMineroId
+      ? Prisma.sql`WHERE co."tituloMineroId" = ${tituloMineroId}`
+      : Prisma.empty;
 
-    const certs = await prisma.$queryRawUnsafe(`
+    const certs = await prisma.$queryRaw`
       SELECT
         co.id,
         co."tituloMineroId",
@@ -323,7 +325,7 @@ const listarCertificados = async (req, res) => {
       ${where}
       ORDER BY co."createdAt" DESC
       LIMIT ${parseInt(limit, 10) || 200}
-    `);
+    `;
 
     // Formatear para el frontend
     const data = certs.map(c => ({

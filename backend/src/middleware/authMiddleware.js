@@ -6,6 +6,38 @@ const { tienePermiso, puedeAccederATitulo } = require("../utils/permissions");
 
 const prisma = new PrismaClient();
 
+// -------------------------------------------------------
+// Un título DEMO con fechaVencimiento cumplida bloquea a sus
+// usuarios. Vigente hasta el día de vencimiento inclusive
+// (comparación de fechas en hora Colombia, UTC-5).
+// Títulos reales (esDemo=false) o demos sin fecha no expiran.
+// -------------------------------------------------------
+const demoVencido = (titulo) => {
+  if (!titulo || !titulo.esDemo || !titulo.fechaVencimiento) return false;
+  const hoyColombia = new Date(Date.now() - 5 * 3600000)
+    .toISOString()
+    .split("T")[0];
+  const vence = new Date(titulo.fechaVencimiento).toISOString().split("T")[0];
+  return hoyColombia > vence;
+};
+
+const MENSAJE_DEMO_VENCIDO =
+  "El período de demostración ha finalizado. Contacta al administrador para activar tu cuenta.";
+
+// -------------------------------------------------------
+// Un título minero con estado distinto de ACTIVO (INACTIVO o
+// SUSPENDIDO, seteado desde el modal "Editar Título") bloquea
+// a todos sus usuarios locales — login y cualquier request
+// posterior con un token ya emitido.
+// -------------------------------------------------------
+const tituloBloqueado = (titulo) => {
+  if (!titulo) return false;
+  return titulo.estado !== "ACTIVO";
+};
+
+const MENSAJE_TITULO_BLOQUEADO =
+  "Título minero inactivo. Contáctese con el administrador.";
+
 const authMiddleware = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(" ")[1];
@@ -37,6 +69,11 @@ const authMiddleware = async (req, res, next) => {
 
     const usuario = await prisma.usuario.findUnique({
       where: { id: decoded.id },
+      include: {
+        tituloMinero: {
+          select: { estado: true, esDemo: true, fechaVencimiento: true },
+        },
+      },
     });
 
     if (!usuario) {
@@ -53,7 +90,27 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
-    req.user = usuario;
+    // Los roles globales (ADMIN, ASESOR) no tienen tituloMineroId,
+    // así que nunca quedan bloqueados por un título desactivado o
+    // un demo vencido.
+    if (tituloBloqueado(usuario.tituloMinero)) {
+      return res.status(403).json({
+        success: false,
+        message: MENSAJE_TITULO_BLOQUEADO,
+        tituloBloqueado: true,
+      });
+    }
+
+    if (demoVencido(usuario.tituloMinero)) {
+      return res.status(403).json({
+        success: false,
+        message: MENSAJE_DEMO_VENCIDO,
+        demoExpirado: true,
+      });
+    }
+
+    const { tituloMinero, ...usuarioPlano } = usuario;
+    req.user = usuarioPlano;
     next();
   } catch (error) {
     return res.status(500).json({
@@ -132,4 +189,8 @@ module.exports = {
   roleMiddleware,
   permisoMiddleware, // nuevo — reemplaza a roleMiddleware en rutas nuevas
   tituloMiddleware, // nuevo — filtra acceso por título minero
+  demoVencido, // demo con fechaVencimiento cumplida
+  MENSAJE_DEMO_VENCIDO,
+  tituloBloqueado, // título con estado distinto de ACTIVO
+  MENSAJE_TITULO_BLOQUEADO,
 };
