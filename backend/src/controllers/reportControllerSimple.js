@@ -2,30 +2,12 @@
 // REPORT CONTROLLER — TU MINA / ANM-FRI
 // ══════════════════════════════════════════════════════════════
 const { PrismaClient } = require("@prisma/client");
-const jwt = require("jsonwebtoken");
 const ExcelJS = require("exceljs");
 const PDFDocument = require("pdfkit"); // npm install pdfkit
 const fs = require("fs");
 const path = require("path");
 
 const prisma = new PrismaClient();
-
-// ── Verificar token ───────────────────────────────────────────
-const verificarToken = (req, res) => {
-  try {
-    const token = req.headers.authorization?.split(" ")[1];
-    if (!token) {
-      res
-        .status(401)
-        .json({ success: false, message: "Token no proporcionado" });
-      return null;
-    }
-    return jwt.verify(token, process.env.JWT_SECRET);
-  } catch (error) {
-    res.status(401).json({ success: false, message: "Token inválido" });
-    return null;
-  }
-};
 
 // Obtener columnas según tipo
 // Obtener columnas según tipo (nombres exactos base de datos)
@@ -462,8 +444,7 @@ const transformarDatos = (datos, tipo) => {
 // ══════════════════════════════════════════════════════════════
 exports.getPreview = async (req, res) => {
   try {
-    const decoded = verificarToken(req, res);
-    if (!decoded) return;
+    const decoded = req.user; // poblado por authMiddleware (fresco desde BD, no claims de JWT)
 
     const {
       tipo,
@@ -513,6 +494,8 @@ exports.getPreview = async (req, res) => {
         if (esGCert && tituloPC) filtroCert.tituloMineroId = tituloPC;
         else if (!esGCert && decoded.tituloMineroId)
           filtroCert.tituloMineroId = decoded.tituloMineroId;
+        else if (!esGCert)
+          return res.json({ success: true, columnas: getColumnas("certificadosOrigen"), registros: [], total: 0 });
 
         if (fechaInicio || fechaFin) {
           filtroCert.fechaCertificado = {};
@@ -625,27 +608,38 @@ exports.getPreview = async (req, res) => {
     const esGlobal = ["ADMIN", "ASESOR"].includes(decoded.rol);
     const tituloParam = req.query.tituloMineroId || null;
 
-    // Filtro usuario: ADMIN puede filtrar por usuarioId del dropdown
-    if (usuarioId && usuarioId !== "") {
-      if (tipo === "puntosActividad" || tipo === "paradasActividad")
-        filtros.usuario_id = usuarioId;
-      else filtros.usuarioId = usuarioId;
-    } else if (!esGlobal) {
-      // No-admin sin filtro de usuario: ve solo los suyos
-      if (tipo === "puntosActividad" || tipo === "paradasActividad")
-        filtros.usuario_id = decoded.id;
-      else filtros.usuarioId = decoded.id;
-    }
-
-    // Filtro título minero por rol (para puntosActividad)
-    if (tipo === "puntosActividad" && !filtros.usuario_id) {
-      if (esGlobal && tituloParam) filtros.titulo_minero_id = tituloParam;
-      else if (!esGlobal && decoded.tituloMineroId)
+    if (tipo === "puntosActividad" || tipo === "paradasActividad") {
+      // Alcance de título: SIEMPRE forzado para roles locales, sin excepción
+      // (antes se omitía si venía usuarioId, permitiendo ver datos de otro título).
+      if (esGlobal) {
+        if (tituloParam) filtros.titulo_minero_id = tituloParam;
+      } else {
+        if (!decoded.tituloMineroId) {
+          return res.json({ success: true, columnas: [], registros: [], total: 0 });
+        }
+        if (tituloParam && tituloParam !== decoded.tituloMineroId) {
+          return res.status(403).json({ success: false, message: "No tienes acceso a este título minero" });
+        }
         filtros.titulo_minero_id = decoded.tituloMineroId;
-    } else if (tipo !== "puntosActividad" && tipo !== "paradasActividad") {
-      if (esGlobal && tituloParam) filtros.tituloMineroId = tituloParam;
-      else if (!esGlobal && decoded.tituloMineroId)
+      }
+
+      // Alcance de usuario: OPERARIO solo ve lo suyo, sin importar el query param.
+      if (!esGlobal && decoded.rol === "OPERARIO") {
+        filtros.usuario_id = decoded.id;
+      } else if (usuarioId && usuarioId !== "") {
+        filtros.usuario_id = usuarioId;
+      }
+    } else {
+      if (esGlobal) {
+        if (tituloParam) filtros.tituloMineroId = tituloParam;
+      } else if (decoded.tituloMineroId) {
         filtros.tituloMineroId = decoded.tituloMineroId;
+      }
+      if (usuarioId && usuarioId !== "") {
+        filtros.usuarioId = usuarioId;
+      } else if (!esGlobal) {
+        filtros.usuarioId = decoded.id;
+      }
     }
 
     // Filtro estado
@@ -700,8 +694,7 @@ exports.getPreview = async (req, res) => {
 // EXPORTAR - Generar Excel
 exports.exportarExcel = async (req, res) => {
   try {
-    const decoded = verificarToken(req, res);
-    if (!decoded) return;
+    const decoded = req.user; // poblado por authMiddleware (fresco desde BD, no claims de JWT)
 
     const {
       tipo,
@@ -763,6 +756,8 @@ exports.exportarExcel = async (req, res) => {
           filtroCertExp.tituloMineroId = tituloPCExp;
         else if (!esGCertExp && decoded.tituloMineroId)
           filtroCertExp.tituloMineroId = decoded.tituloMineroId;
+        else if (!esGCertExp)
+          return res.status(404).json({ success: false, message: "No hay certificados para exportar" });
 
         if (fechaInicio || fechaFin) {
           filtroCertExp.fechaCertificado = {};
@@ -902,15 +897,25 @@ exports.exportarExcel = async (req, res) => {
     const tituloParam = req.query.tituloMineroId || null;
 
     if (tipo === "puntosActividad" || tipo === "paradasActividad") {
-      // Filtro usuario (OPERARIO ve solo los suyos)
-      if (usuarioId && usuarioId !== "") {
-        filtros.usuario_id = usuarioId;
-      } else if (decoded.rol === "OPERARIO") {
-        filtros.usuario_id = decoded.id;
+      // Alcance de título: SIEMPRE forzado para roles locales, y también
+      // para paradasActividad (antes nunca se aplicaba, exponía todos los títulos).
+      if (esGlobal) {
+        if (tituloParam) filtros.titulo_minero_id = tituloParam;
+      } else {
+        if (!decoded.tituloMineroId) {
+          return res.status(404).json({ success: false, message: "No hay datos para exportar" });
+        }
+        if (tituloParam && tituloParam !== decoded.tituloMineroId) {
+          return res.status(403).json({ success: false, message: "No tienes acceso a este título minero" });
+        }
+        filtros.titulo_minero_id = decoded.tituloMineroId;
       }
-      // Solo puntosActividad tiene titulo_minero_id
-      if (tipo === "puntosActividad" && esGlobal && tituloParam) {
-        filtros.titulo_minero_id = tituloParam;
+
+      // Alcance de usuario: OPERARIO solo ve lo suyo, sin importar el query param.
+      if (!esGlobal && decoded.rol === "OPERARIO") {
+        filtros.usuario_id = decoded.id;
+      } else if (usuarioId && usuarioId !== "") {
+        filtros.usuario_id = usuarioId;
       }
     } else {
       if (esGlobal) {

@@ -3,6 +3,10 @@
 
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const { puedeAccederATitulo } = require('../utils/permissions');
+
+const puedeVerUsuario = (req, usuarioId) =>
+  req.user.rol !== 'OPERARIO' || usuarioId === req.user.id;
 
 // ============================================
 // 1. OBTENER PUNTOS DE REFERENCIA POR TÍTULO MINERO
@@ -10,6 +14,10 @@ const prisma = new PrismaClient();
 const getPuntosReferencia = async (req, res) => {
   try {
     const { tituloMineroId } = req.params;
+
+    if (!puedeAccederATitulo(req.user, tituloMineroId)) {
+      return res.status(403).json({ success: false, message: 'No tienes acceso a este título minero' });
+    }
 
     const puntos = await prisma.puntoReferencia.findMany({
       where: {
@@ -40,7 +48,12 @@ const getPuntosReferencia = async (req, res) => {
 // ============================================
 const iniciarSesionRegistro = async (req, res) => {
   try {
-    const { usuarioId, tituloMineroId, tipoMaquina, capacidadMaxM3 } = req.body;
+    const { tituloMineroId, tipoMaquina, capacidadMaxM3 } = req.body;
+    const usuarioId = req.user.id;
+
+    if (!puedeAccederATitulo(req.user, tituloMineroId)) {
+      return res.status(403).json({ success: false, message: 'No tienes acceso a este título minero' });
+    }
 
     // Validar que el usuario existe
     const usuario = await prisma.usuario.findUnique({
@@ -103,7 +116,6 @@ const iniciarSesionRegistro = async (req, res) => {
 const registrarCiclo = async (req, res) => {
   try {
     const {
-      usuarioId,
       tituloMineroId,
       tipoMaquina,
       capacidadMaxM3,
@@ -120,6 +132,11 @@ const registrarCiclo = async (req, res) => {
       observaciones,
       fecha
     } = req.body;
+    const usuarioId = req.user.id;
+
+    if (!puedeAccederATitulo(req.user, tituloMineroId)) {
+      return res.status(403).json({ success: false, message: 'No tienes acceso a este título minero' });
+    }
 
     // Calcular duración en minutos
     const inicio = new Date(horaInicioCiclo);
@@ -171,6 +188,11 @@ const registrarCiclo = async (req, res) => {
 const getCiclosDelDia = async (req, res) => {
   try {
     const { usuarioId, tituloMineroId } = req.params;
+
+    if (!puedeAccederATitulo(req.user, tituloMineroId) || !puedeVerUsuario(req, usuarioId)) {
+      return res.status(403).json({ success: false, message: 'No tienes acceso a estos datos' });
+    }
+
     const hoy = new Date();
     hoy.setHours(0, 0, 0, 0);
 
@@ -208,6 +230,10 @@ const getCiclosDelDia = async (req, res) => {
 const getEstadisticasProduccion = async (req, res) => {
   try {
     const { usuarioId, tituloMineroId } = req.params;
+
+    if (!puedeAccederATitulo(req.user, tituloMineroId) || !puedeVerUsuario(req, usuarioId)) {
+      return res.status(403).json({ success: false, message: 'No tienes acceso a estos datos' });
+    }
 
     console.log('📊 Obteniendo estadísticas:', { usuarioId, tituloMineroId });
 
@@ -265,6 +291,12 @@ const registrarCiclosBatch = async (req, res) => {
       });
     }
 
+    for (const ciclo of ciclos) {
+      if (!puedeAccederATitulo(req.user, ciclo.tituloMineroId)) {
+        return res.status(403).json({ success: false, message: 'No tienes acceso a este título minero' });
+      }
+    }
+
     // Procesar cada ciclo
     const ciclosCreados = await prisma.$transaction(
       ciclos.map(ciclo => {
@@ -274,7 +306,7 @@ const registrarCiclosBatch = async (req, res) => {
 
         return prisma.registroCicloProduccion.create({
           data: {
-            usuarioId: ciclo.usuarioId,
+            usuarioId: req.user.id,
             tituloMineroId: ciclo.tituloMineroId,
             tipoMaquina: ciclo.tipoMaquina,
             capacidadMaxM3: parseFloat(ciclo.capacidadMaxM3),
