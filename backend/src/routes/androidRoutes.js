@@ -9,6 +9,7 @@ const { authMiddleware, permisoMiddleware } = require('../middleware/authMiddlew
 router.use(authMiddleware);
 
 const puedeVerEstadisticas = permisoMiddleware('VER_ESTADISTICAS_OPERATIVAS');
+const puedeRegistrar = permisoMiddleware('CREAR_PUNTO_ACTIVIDAD');
 
 // ============================================
 // RUTAS PARA PUNTOS DE REFERENCIA
@@ -24,15 +25,15 @@ router.get('/puntos/:tituloMineroId', puedeVerEstadisticas, androidController.ge
 
 // POST /api/android/iniciar-registro
 // Iniciar sesión de registro de producción
-router.post('/iniciar-registro', androidController.iniciarSesionRegistro);
+router.post('/iniciar-registro', puedeRegistrar, androidController.iniciarSesionRegistro);
 
 // POST /api/android/registrar-ciclo
 // Registrar un ciclo completado
-router.post('/registrar-ciclo', androidController.registrarCiclo);
+router.post('/registrar-ciclo', puedeRegistrar, androidController.registrarCiclo);
 
 // POST /api/android/registrar-ciclos-batch
 // Registrar múltiples ciclos (sincronización offline)
-router.post('/registrar-ciclos-batch', androidController.registrarCiclosBatch);
+router.post('/registrar-ciclos-batch', puedeRegistrar, androidController.registrarCiclosBatch);
 
 // ============================================
 // RUTAS PARA CONSULTAS Y ESTADÍSTICAS
