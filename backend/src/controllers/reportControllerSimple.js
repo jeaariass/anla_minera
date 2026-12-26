@@ -450,12 +450,18 @@ exports.getPreview = async (req, res) => {
       tipo,
       fechaInicio,
       fechaFin,
-      usuarioId,
+      usuarioId: usuarioIdRaw,
       estado,
       mineral,
-      tituloMineroId,
+      tituloMineroId: tituloMineroIdRaw,
     } = req.query;
     console.log("🔍 REQ.QUERY:", JSON.stringify(req.query));
+
+    // Express parsea usuarioId[not]=x como objeto; Prisma aceptaría ese
+    // objeto como operador de filtro ({ not: ... }). Forzar string plano.
+    const usuarioId = typeof usuarioIdRaw === "string" ? usuarioIdRaw : "";
+    const tituloMineroId =
+      typeof tituloMineroIdRaw === "string" ? tituloMineroIdRaw : "";
 
     if (!tipo) {
       return res
@@ -488,7 +494,7 @@ exports.getPreview = async (req, res) => {
       try {
         const esGCert = ["ADMIN", "ASESOR"].includes(decoded.rol);
         const filtroCert = {};
-        const tituloPC = req.query.tituloMineroId || null;
+        const tituloPC = tituloMineroId || null;
 
         // tituloMineroId es camelCase en el schema Prisma
         if (esGCert && tituloPC) filtroCert.tituloMineroId = tituloPC;
@@ -510,7 +516,7 @@ exports.getPreview = async (req, res) => {
             mode: "insensitive",
           };
 
-        const clienteId = req.query.clienteId || null;
+        const clienteId = typeof req.query.clienteId === "string" ? req.query.clienteId : null;
         if (clienteId) filtroCert.clienteId = clienteId;
 
         console.log("[cert preview] filtros:", JSON.stringify(filtroCert));
@@ -606,7 +612,7 @@ exports.getPreview = async (req, res) => {
     }
 
     const esGlobal = ["ADMIN", "ASESOR"].includes(decoded.rol);
-    const tituloParam = req.query.tituloMineroId || null;
+    const tituloParam = tituloMineroId || null;
 
     if (tipo === "puntosActividad" || tipo === "paradasActividad") {
       // Alcance de título: SIEMPRE forzado para roles locales, sin excepción
@@ -632,7 +638,13 @@ exports.getPreview = async (req, res) => {
     } else {
       if (esGlobal) {
         if (tituloParam) filtros.tituloMineroId = tituloParam;
-      } else if (decoded.tituloMineroId) {
+      } else {
+        if (!decoded.tituloMineroId) {
+          return res.json({ success: true, columnas: [], registros: [], total: 0 });
+        }
+        if (tituloParam && tituloParam !== decoded.tituloMineroId) {
+          return res.status(403).json({ success: false, message: "No tienes acceso a este título minero" });
+        }
         filtros.tituloMineroId = decoded.tituloMineroId;
       }
       if (usuarioId && usuarioId !== "") {
@@ -700,11 +712,16 @@ exports.exportarExcel = async (req, res) => {
       tipo,
       fechaInicio,
       fechaFin,
-      usuarioId,
+      usuarioId: usuarioIdRaw,
       estado,
       mineral,
-      tituloMineroId,
+      tituloMineroId: tituloMineroIdRaw,
     } = req.query;
+    // Express parsea usuarioId[not]=x como objeto; Prisma aceptaría ese
+    // objeto como operador de filtro ({ not: ... }). Forzar string plano.
+    const usuarioId = typeof usuarioIdRaw === "string" ? usuarioIdRaw : "";
+    const tituloMineroId =
+      typeof tituloMineroIdRaw === "string" ? tituloMineroIdRaw : "";
     console.log("🔍 REQ.QUERY:", JSON.stringify(req.query));
 
     // 🔍 DEBUG — ver exactamente qué llega del frontend
@@ -750,7 +767,7 @@ exports.exportarExcel = async (req, res) => {
       try {
         const esGCertExp = ["ADMIN", "ASESOR"].includes(decoded.rol);
         const filtroCertExp = {};
-        const tituloPCExp = req.query.tituloMineroId || null;
+        const tituloPCExp = tituloMineroId || null;
 
         if (esGCertExp && tituloPCExp)
           filtroCertExp.tituloMineroId = tituloPCExp;
@@ -773,7 +790,7 @@ exports.exportarExcel = async (req, res) => {
             contains: mineral,
             mode: "insensitive",
           };
-        const clienteIdExp = req.query.clienteId || null;
+        const clienteIdExp = typeof req.query.clienteId === "string" ? req.query.clienteId : null;
         if (clienteIdExp) filtroCertExp.clienteId = clienteIdExp;
 
         const whereExp = ["1=1"];
@@ -894,7 +911,7 @@ exports.exportarExcel = async (req, res) => {
     }
 
     const esGlobal = ["ADMIN", "ASESOR"].includes(decoded.rol);
-    const tituloParam = req.query.tituloMineroId || null;
+    const tituloParam = tituloMineroId || null;
 
     if (tipo === "puntosActividad" || tipo === "paradasActividad") {
       // Alcance de título: SIEMPRE forzado para roles locales, y también
@@ -920,7 +937,13 @@ exports.exportarExcel = async (req, res) => {
     } else {
       if (esGlobal) {
         if (tituloParam) filtros.tituloMineroId = tituloParam;
-      } else if (decoded.tituloMineroId) {
+      } else {
+        if (!decoded.tituloMineroId) {
+          return res.status(404).json({ success: false, message: "No hay datos para exportar" });
+        }
+        if (tituloParam && tituloParam !== decoded.tituloMineroId) {
+          return res.status(403).json({ success: false, message: "No tienes acceso a este título minero" });
+        }
         filtros.tituloMineroId = decoded.tituloMineroId;
       }
     }

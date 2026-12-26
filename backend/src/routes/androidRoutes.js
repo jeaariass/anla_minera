@@ -4,9 +4,11 @@
 const express = require('express');
 const router = express.Router();
 const androidController = require('../controllers/androidController');
-const { authMiddleware } = require('../middleware/authMiddleware');
+const { authMiddleware, permisoMiddleware } = require('../middleware/authMiddleware');
 
 router.use(authMiddleware);
+
+const puedeVerEstadisticas = permisoMiddleware('VER_ESTADISTICAS_OPERATIVAS');
 
 // ============================================
 // RUTAS PARA PUNTOS DE REFERENCIA
@@ -14,7 +16,7 @@ router.use(authMiddleware);
 
 // GET /api/android/puntos/:tituloMineroId
 // Obtener puntos de referencia por título minero
-router.get('/puntos/:tituloMineroId', androidController.getPuntosReferencia);
+router.get('/puntos/:tituloMineroId', puedeVerEstadisticas, androidController.getPuntosReferencia);
 
 // ============================================
 // RUTAS PARA REGISTRO DE PRODUCCIÓN
@@ -38,11 +40,11 @@ router.post('/registrar-ciclos-batch', androidController.registrarCiclosBatch);
 
 // GET /api/android/ciclos-del-dia/:usuarioId/:tituloMineroId
 // Obtener ciclos del día actual
-router.get('/ciclos-del-dia/:usuarioId/:tituloMineroId', androidController.getCiclosDelDia);
+router.get('/ciclos-del-dia/:usuarioId/:tituloMineroId', puedeVerEstadisticas, androidController.getCiclosDelDia);
 
 // GET /api/android/estadisticas/:usuarioId/:tituloMineroId
 // Obtener estadísticas de producción
 // Query params opcionales: ?fechaInicio=2025-01-01&fechaFin=2025-01-31
-router.get('/estadisticas/:usuarioId/:tituloMineroId', androidController.getEstadisticasProduccion);
+router.get('/estadisticas/:usuarioId/:tituloMineroId', puedeVerEstadisticas, androidController.getEstadisticasProduccion);
 
 module.exports = router;
