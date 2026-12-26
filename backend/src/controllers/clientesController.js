@@ -5,6 +5,7 @@ const prisma                        = new PrismaClient();
 const { generarCertificadoExcel }   = require("../services/certificadoExcelService");
 const { generarCertificadoPdf }     = require("../services/certificadoPdfService");
 const { resolverRuta }              = require("../services/storageService");
+const { esRolGlobal, puedeAccederATitulo } = require("../utils/permissions");
 
 function generarConsecutivo() {
   const d   = new Date(Date.now() - 5 * 60 * 60 * 1000);
@@ -156,6 +157,9 @@ const crearCertificado = async (req, res) => {
     if (!tituloMineroId || !clienteId || !mineralExplotado)
       return res.status(400).json({ success: false, message: "Faltan campos obligatorios." });
 
+    if (!puedeAccederATitulo(req.user, tituloMineroId))
+      return res.status(403).json({ success: false, message: "No tienes acceso a este título minero." });
+
     const consecutivo = generarConsecutivo();
 
     const rows = await prisma.$queryRaw`
@@ -192,6 +196,9 @@ const descargarExcel = async (req, res) => {
     if (!datos) return res.status(404).json({ success: false, message: "Certificado no encontrado." });
 
     const { cert, titulo, cliente, consecutivo, mineralNombre } = datos;
+
+    if (!puedeAccederATitulo(req.user, cert.tituloMineroId))
+      return res.status(403).json({ success: false, message: "No tienes acceso a este certificado." });
 
     // 1. Generar Excel desde template y guardar en disco
     const { fullPath: xlsxPath, relativa: xlsxRel } = resolverRuta(
@@ -252,6 +259,9 @@ const descargarPdf = async (req, res) => {
 
     const { cert, titulo, cliente, consecutivo, mineralNombre } = datos;
 
+    if (!puedeAccederATitulo(req.user, cert.tituloMineroId))
+      return res.status(403).json({ success: false, message: "No tienes acceso a este certificado." });
+
     const datosCert = {
       consecutivo,
       fecha:            cert.fechaCertificado || cert.createdAt,
@@ -301,7 +311,20 @@ const descargarPdf = async (req, res) => {
 // ============================================
 const listarCertificados = async (req, res) => {
   try {
-    const { tituloMineroId, limit = 200 } = req.query;
+    const { limit = 200 } = req.query;
+    let { tituloMineroId } = req.query;
+
+    if (esRolGlobal(req.user)) {
+      // ADMIN/ASESOR pueden filtrar por cualquier título, o ver todos.
+    } else {
+      if (tituloMineroId && tituloMineroId !== req.user.tituloMineroId) {
+        return res.status(403).json({ success: false, message: "No tienes acceso a este título minero." });
+      }
+      if (!req.user.tituloMineroId) {
+        return res.json({ success: true, data: [], total: 0 });
+      }
+      tituloMineroId = req.user.tituloMineroId;
+    }
 
     const where = tituloMineroId
       ? Prisma.sql`WHERE co."tituloMineroId" = ${tituloMineroId}`

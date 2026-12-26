@@ -4,14 +4,9 @@
 const express = require('express');
 const router = express.Router();
 const androidController = require('../controllers/androidController');
+const { authMiddleware } = require('../middleware/authMiddleware');
 
-// Middleware de autenticación (usa el que ya tienes)
-// Si tienes un archivo authMiddleware.js, impórtalo:
-// const authMiddleware = require('../middleware/authMiddleware');
-// router.use(authMiddleware);
-
-// Por ahora, comentamos la autenticación para las pruebas
-// Una vez que funcione, puedes descomentar la línea de arriba
+router.use(authMiddleware);
 
 // ============================================
 // RUTAS PARA PUNTOS DE REFERENCIA
