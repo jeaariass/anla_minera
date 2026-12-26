@@ -19,6 +19,10 @@ const {
   authMiddleware,
   roleMiddleware,
   permisoMiddleware,
+  demoVencido,
+  MENSAJE_DEMO_VENCIDO,
+  tituloBloqueado,
+  MENSAJE_TITULO_BLOQUEADO,
 } = require("./middleware/authMiddleware");
 const { moduloMiddleware } = require("./middleware/moduloMiddleware");
 
@@ -83,13 +87,16 @@ app.use(
       "http://200.7.107.14:3001", // VPS IP directo (si se usa)
       "http://200.7.107.14:5001", // VPS IP puerto alternativo
 
+      // === VPS Docker (sslip.io) ===
+      "https://tu-mina.179-236-90-2.sslip.io",
+
       // === APP MÓVIL - PRODUCCIÓN ===
       // Las apps móviles no tienen un "origen" fijo, se permite sin origin
 
       // Variable de entorno (opcional)
     ],
     credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
@@ -246,6 +253,9 @@ app.post("/api/auth/login", async (req, res) => {
             numeroTitulo: true,
             municipio: true,
             codigoMunicipio: true,
+            estado: true,
+            esDemo: true,
+            fechaVencimiento: true,
           },
         },
       },
@@ -269,6 +279,22 @@ app.post("/api/auth/login", async (req, res) => {
       return res
         .status(401)
         .json({ success: false, message: "Email o contraseña incorrectos" });
+    }
+
+    if (tituloBloqueado(usuario.tituloMinero)) {
+      return res.status(403).json({
+        success: false,
+        message: MENSAJE_TITULO_BLOQUEADO,
+        tituloBloqueado: true,
+      });
+    }
+
+    if (demoVencido(usuario.tituloMinero)) {
+      return res.status(403).json({
+        success: false,
+        message: MENSAJE_DEMO_VENCIDO,
+        demoExpirado: true,
+      });
     }
 
     const token = jwt.sign(

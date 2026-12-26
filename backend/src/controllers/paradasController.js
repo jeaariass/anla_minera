@@ -1,7 +1,7 @@
 // backend/src/controllers/paradasController.js
 const { puedeAccederATitulo, esRolGlobal } = require("../utils/permissions");
 
-const { PrismaClient } = require("@prisma/client");
+const { PrismaClient, Prisma } = require("@prisma/client");
 const prisma = new PrismaClient();
 
 // ─── Helpers timezone Colombia (UTC-5, sin DST) ───────────────────────────────
@@ -125,8 +125,7 @@ const registrarParada = async (req, res) => {
       motivoRow[0].codigo === "OTRO" ? motivoOtro.trim() : motivoRow[0].nombre;
 
     if (puntoActividadId) {
-      await prisma.$executeRawUnsafe(
-        `
+      await prisma.$executeRaw`
         INSERT INTO paradas_actividad (
           usuario_id, titulo_minero_id,
           punto_actividad_id,
@@ -134,36 +133,27 @@ const registrarParada = async (req, res) => {
           inicio, fin, dia,
           observaciones, estado, enviado_at
         ) VALUES (
-          '${usuarioId}', '${tituloMineroId}',
-          '${puntoActividadId}'::UUID,
-          '${motivoId}'::UUID, $1, $2,
-          '${inicioStr}'::TIMESTAMP, '${finStr}'::TIMESTAMP, '${diaStr}'::DATE,
-          $3, 'ENVIADO', NOW()
+          ${usuarioId}::UUID, ${tituloMineroId}::UUID,
+          ${puntoActividadId}::UUID,
+          ${motivoId}::UUID, ${motivoNombre}, ${motivoOtro || null},
+          ${inicioStr}::TIMESTAMP, ${finStr}::TIMESTAMP, ${diaStr}::DATE,
+          ${observaciones || null}, 'ENVIADO', NOW()
         )
-      `,
-        motivoNombre,
-        motivoOtro || null,
-        observaciones || null,
-      );
+      `;
     } else {
-      await prisma.$executeRawUnsafe(
-        `
+      await prisma.$executeRaw`
         INSERT INTO paradas_actividad (
           usuario_id, titulo_minero_id,
           motivo_id, motivo_nombre, motivo_otro,
           inicio, fin, dia,
           observaciones, estado, enviado_at
         ) VALUES (
-          '${usuarioId}', '${tituloMineroId}',
-          '${motivoId}'::UUID, $1, $2,
-          '${inicioStr}'::TIMESTAMP, '${finStr}'::TIMESTAMP, '${diaStr}'::DATE,
-          $3, 'ENVIADO', NOW()
+          ${usuarioId}::UUID, ${tituloMineroId}::UUID,
+          ${motivoId}::UUID, ${motivoNombre}, ${motivoOtro || null},
+          ${inicioStr}::TIMESTAMP, ${finStr}::TIMESTAMP, ${diaStr}::DATE,
+          ${observaciones || null}, 'ENVIADO', NOW()
         )
-      `,
-        motivoNombre,
-        motivoOtro || null,
-        observaciones || null,
-      );
+      `;
     }
 
     const minutos = Math.round((fechaFin - fechaInicio) / 60000);
@@ -199,16 +189,17 @@ const getParadas = async (req, res) => {
       });
     }
 
-    let whereExtra = "";
-    if (dia) whereExtra += ` AND pa.dia = '${dia}'::DATE`;
-    if (usuarioId) whereExtra += ` AND pa.usuario_id = '${usuarioId}'`;
+    let whereExtra = Prisma.empty;
+    if (dia) whereExtra = Prisma.sql`${whereExtra} AND pa.dia = ${dia}::DATE`;
+    if (usuarioId)
+      whereExtra = Prisma.sql`${whereExtra} AND pa.usuario_id = ${usuarioId}::UUID`;
 
     // OPERARIO solo ve sus propios registros
     if (req.user.rol === "OPERARIO") {
-      whereExtra += ` AND pa.usuario_id = '${req.user.id}'`;
+      whereExtra = Prisma.sql`${whereExtra} AND pa.usuario_id = ${req.user.id}::UUID`;
     }
 
-    const paradas = await prisma.$queryRawUnsafe(`
+    const paradas = await prisma.$queryRaw`
       SELECT
         pa.id::TEXT                  AS id,
         pa.usuario_id                AS "usuarioId",
@@ -230,10 +221,10 @@ const getParadas = async (req, res) => {
         TO_CHAR(pa.created_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS "createdAt"
       FROM paradas_actividad pa
       JOIN paradas_motivos pm ON pm.id = pa.motivo_id
-      WHERE pa.titulo_minero_id = '${tituloMineroId}'
+      WHERE pa.titulo_minero_id = ${tituloMineroId}::UUID
       ${whereExtra}
       ORDER BY pa.inicio DESC
-    `);
+    `;
 
     res.json({ success: true, data: paradas, total: paradas.length });
   } catch (error) {
@@ -265,15 +256,19 @@ const getResumenDia = async (req, res) => {
     // Si no viene `dia`, usa la fecha Colombia de hoy
     const fecha = dia || colombiaToday();
 
-    const resumen = await prisma.$queryRawUnsafe(`
+    const filtroUsuario = usuarioId
+      ? Prisma.sql`AND usuario_id = ${usuarioId}::UUID`
+      : Prisma.empty;
+
+    const resumen = await prisma.$queryRaw`
       SELECT
         COUNT(*)::INTEGER                       AS "totalParadas",
         COALESCE(SUM(minutos_paro), 0)::INTEGER AS "totalMinutos"
       FROM paradas_actividad
-      WHERE titulo_minero_id = '${tituloMineroId}'
-        AND dia = '${fecha}'::DATE
-        ${usuarioId ? `AND usuario_id = '${usuarioId}'` : ""}
-    `);
+      WHERE titulo_minero_id = ${tituloMineroId}::UUID
+        AND dia = ${fecha}::DATE
+        ${filtroUsuario}
+    `;
 
     const r = resumen[0] || { totalParadas: 0, totalMinutos: 0 };
 
@@ -377,23 +372,18 @@ const editarParada = async (req, res) => {
     const motivoNombre =
       motivoRow[0].codigo === "OTRO" ? motivoOtro.trim() : motivoRow[0].nombre;
 
-    await prisma.$executeRawUnsafe(
-      `
+    await prisma.$executeRaw`
       UPDATE paradas_actividad SET
-        motivo_id     = '${motivoId}'::UUID,
-        motivo_nombre = $1,
-        motivo_otro   = $2,
-        inicio        = '${inicioStr}'::TIMESTAMP,
-        fin           = '${finStr}'::TIMESTAMP,
-        dia           = '${diaStr}'::DATE,
-        observaciones = $3,
+        motivo_id     = ${motivoId}::UUID,
+        motivo_nombre = ${motivoNombre},
+        motivo_otro   = ${motivoOtro || null},
+        inicio        = ${inicioStr}::TIMESTAMP,
+        fin           = ${finStr}::TIMESTAMP,
+        dia           = ${diaStr}::DATE,
+        observaciones = ${observaciones || null},
         updated_at    = NOW()
-      WHERE id = '${id}'::UUID
-    `,
-      motivoNombre,
-      motivoOtro || null,
-      observaciones || null,
-    );
+      WHERE id = ${id}::UUID
+    `;
 
     const minutos = Math.round((fechaFin - fechaInicio) / 60000);
     res.json({

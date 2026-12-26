@@ -37,15 +37,16 @@ api.interceptors.request.use(
 // ============================================
 // CIERRE AUTOMÁTICO POR EXPIRACIÓN DE TOKEN
 // ============================================
-const mostrarMensajeExpiracion = () => {
+const mostrarMensajeExpiracion = (
+  mensaje = "Tu sesión ha expirado. Por favor ingresa tus datos nuevamente.",
+) => {
   if (window.location.pathname === "/TU_MINA/" || window.location.pathname === "/TU_MINA") return;
 
   localStorage.removeItem("token");
   localStorage.removeItem("usuario");
 
   const div = document.createElement("div");
-  div.textContent =
-    "Tu sesión ha expirado. Por favor ingresa tus datos nuevamente.";
+  div.textContent = mensaje;
   div.style.cssText = `
   position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
   background: #1e293b; color: white; padding: 32px 48px;
@@ -75,6 +76,12 @@ api.interceptors.response.use(
 
     if (status === 401 && data?.expired === true) {
       mostrarMensajeExpiracion();
+    }
+
+    if (status === 403 && data?.tituloBloqueado === true) {
+      mostrarMensajeExpiracion(
+        data.message || "Título minero inactivo. Contáctese con el administrador.",
+      );
     }
 
     return Promise.reject(error);

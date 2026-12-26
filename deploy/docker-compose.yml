@@ -1,0 +1,44 @@
+name: tu-mina
+
+services:
+  backend:
+    image: ghcr.io/jeaariass/tu-mina-api:${TAG}
+    container_name: tu-mina-backend
+    labels:
+      panel.tipo: "proyecto"
+      panel.nombre: "TU MINA"
+      panel.descripcion: "Plataforma ANM-FRI para registro y reporte de operación minera"
+      panel.url: "https://tu-mina.179-236-90-2.sslip.io"
+      panel.repo: "https://github.com/jeaariass/anla_minera"
+      panel.base: "tu-mina"
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}
+      JWT_SECRET: ${JWT_SECRET}
+      TZ: America/Bogota
+    volumes:
+      - tu_mina_storage:/app/storage
+    expose: ["8000"]
+    networks: [default, db_net]
+
+  frontend:
+    image: ghcr.io/jeaariass/tu-mina-web:${TAG}
+    container_name: tu-mina-frontend
+    labels:
+      panel.tipo: "proyecto"
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:8102:80"
+    networks: [default]
+
+networks:
+  default:
+    name: tu-mina_net
+  db_net:
+    external: true
+
+volumes:
+  tu_mina_storage:

@@ -258,6 +258,16 @@ datos de muestra, todo marcado `esDemo=true` y borrable en un clic.
 - Timezone: los datos de muestra usan naive Colombia (mismo criterio
   `-5h` que `puntosActividadController`).
 - Smoke test: crear+eliminar verificado contra la BD (jul 2026).
+- **Expiración de demos**: helper `demoVencido(titulo)` en
+  `authMiddleware.js`. Si el título es `esDemo=true` y tiene
+  `fechaVencimiento` cumplida (vigente hasta ese día inclusive, fechas
+  en hora Colombia), el login y todos los endpoints con `authMiddleware`
+  devuelven 403 `{ demoExpirado: true }`. Demos sin `fechaVencimiento` y
+  títulos reales nunca expiran. ADMIN/ASESOR (sin `tituloMineroId`) no
+  se bloquean. La fecha se configura desde el modal de editar título
+  (campo "Fecha de Vencimiento" en Usuarios.jsx). `POST /api/demos`
+  asigna `fechaVencimiento = +7 días` automáticamente (la respuesta la
+  incluye); ADMIN puede extenderla o borrarla editando el título.
 
 ---
 
@@ -267,19 +277,20 @@ datos de muestra, todo marcado `esDemo=true` y borrable en un clic.
   pero `pdfExporter` no está importado. Endpoint `/api/reportes/exportar-pdf`
   está roto. Fix: agregar `const pdfExporter = require('./services/pdfExporter');`
   al tope del archivo, o mover esa lógica a un controller.
-- `puntosActividadController` y `paradasController` usan `$executeRawUnsafe`
-  con interpolación de strings (`tituloMineroId`, `usuarioId`, `dia`).
-  Aunque `authMiddleware` valida user, los valores aún se inyectan crudos en SQL.
-  Migrar a `$executeRaw` (template literal con `${}`) — Prisma lo parametriza.
+- ~~`puntosActividadController`, `paradasController` y `clientesController`
+  usaban `$executeRawUnsafe`/`$queryRawUnsafe` con interpolación de strings
+  (`tituloMineroId`, `usuarioId`, `categoria`, `dia`, etc.) — SQL injection.
+  **Arreglado dic 2026**: migrados a `$executeRaw`/`$queryRaw` (template
+  literal, Prisma parametriza) + `Prisma.sql`/`Prisma.empty` para fragmentos
+  condicionales (WHERE dinámico). De paso se agregó validación de `categoria`
+  contra `CATEGORIAS_VALIDAS` en `registrarPunto`/`editarPunto`, que antes
+  solo chequeaba truthy.~~
 - `gestorArchivosController.js:21` — instancia `new PrismaClient()` por request.
   Connection leak. Usar el cliente compartido del módulo (importarlo arriba).
 - `scripts/cambiar_puertos.sh` — usa `sed -i ''` (sintaxis BSD/macOS).
   Falla en Linux VPS. Cambiar a `sed -i` (sin string vacío) o usar `sed -i.bak`.
 - `puntos_actividad.punto_actividad_id` se inserta en `paradasController` pero
   no existe en `schema.prisma`. Definir relación opcional o quitar el INSERT.
-- `paradasController` y `puntosActividadController` interpolan `tituloMineroId`
-  directamente en SQL crudo (`WHERE titulo_minero_id = '${tituloMineroId}'`).
-  Cambiar a parámetros posicionales (`$1`) o `$queryRaw` con template.
 
 ---
 
@@ -320,6 +331,59 @@ No usar `new Date(iso)` en cliente para formatear; parsear el string directo
 - Mobile builds con `eas build --platform android`. `projectId` en `app.json`.
 
 **Plan unificación VPS** (pendiente): ver `PROXIMOS_CAMBIOS.md`.
+
+### Migración a VPS Docker (`179.236.90.2`, app `tu-mina`) — en curso dic 2026
+
+Nuevo VPS gestionado con Docker + Portainer. Patrón: un stack por app,
+imágenes publicadas en GHCR por GitHub Actions, nginx del host como único
+proceso en 80/443, PostgreSQL compartido (`db-postgis`).
+
+Piezas ya creadas en el repo:
+
+- `backend/Dockerfile` (multi-stage, Node 20 + Chromium del sistema para
+  `puppeteer` — ver `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD` y
+  `PUPPETEER_EXECUTABLE_PATH` en el Dockerfile), `backend/docker-entrypoint.sh`
+  (corre `prisma migrate deploy` antes de arrancar), `backend/.dockerignore`.
+  Puerto interno **8000** (antes 3001 en Hostinger).
+- `frontend/Dockerfile` (build Vite + nginx:alpine), `frontend/nginx.conf`
+  (sirve `dist/` bajo `/TU_MINA/` — mismo `base` de `vite.config.js`, para no
+  romper el build que sigue usando Hostinger — y redirige `/` → `/TU_MINA/`;
+  proxea `/api/` al backend por red interna).
+  `VITE_API_URL` se inyecta en build time como `/api` (relativo, mismo
+  origen) vía `ARG` + `.env.production.local` — **no** se tocó
+  `frontend/.env.production` (ese sigue apuntando a `api.ctglobal.com.co`
+  para el build de Hostinger).
+- `.github/workflows/deploy-tu-mina.yml` — build+push a
+  `ghcr.io/jeaariass/tu-mina-api` y `tu-mina-web`, tag `<commit7>`, en push
+  a `main` que toque `backend/` o `frontend/`.
+- `deploy/docker-compose.yml` y `deploy/.env.example` — plantilla para
+  `/srv/stacks/tu-mina/` en el VPS nuevo. Puerto publicado **8102**
+  (`127.0.0.1:8102`), dominio `https://tu-mina.179-236-90-2.sslip.io`
+  (sslip.io por ahora, sin dominio propio). Volumen nombrado
+  `tu_mina_storage` para `/app/storage` (certificados generados +
+  `storage/mobile-version.json`; Docker lo siembra desde la imagen en el
+  primer arranque porque el volumen nace vacío).
+- CORS: se agregó `https://tu-mina.179-236-90-2.sslip.io` a la lista de
+  orígenes permitidos en `backend/src/server.js`.
+
+Pendiente (requiere acceso al VPS nuevo, fuera del alcance de Claude Code
+en este repo):
+
+1. Crear BD en el VPS nuevo con `/srv/scripts/nueva-bd-app.sh tu-mina`
+   (base `tu_mina`, rol `app_tu_mina`) — **vacía** por ahora.
+2. Migrar datos: la BD real sigue en otro VPS; cuando el usuario traiga el
+   backup/dump, restaurarlo contra `tu_mina` en `db-postgis`.
+3. Copiar `deploy/docker-compose.yml` a `/srv/stacks/tu-mina/`, llenar
+   `.env` desde `deploy/.env.example` (incluye `JWT_SECRET` — reusar el
+   mismo valor que el `.env` de Hostinger si se quiere que los JWT
+   existentes sigan siendo válidos).
+4. Sitio nginx del host (`tu-mina.179-236-90-2.sslip.io` →
+   `127.0.0.1:8102`) + certbot.
+5. `/srv/scripts/portainer-stack.sh tu-mina --pull`.
+6. Registrar el puerto 8102 en `/srv/stacks/PUERTOS.md`.
+
+Hostinger (`200.7.107.14`) sigue siendo la instancia en producción hasta
+que se decida cortar — no se tocó `deploy.sh` ni el flujo FTP del frontend.
 
 ---
 

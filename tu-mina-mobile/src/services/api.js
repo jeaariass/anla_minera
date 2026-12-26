@@ -44,6 +44,14 @@ api.interceptors.response.use(
       cerrarSesionPorExpiracion();
     }
 
+    // Título minero desactivado (estado != ACTIVO) → authMiddleware.js
+    // devuelve { tituloBloqueado: true } en cualquier request.
+    if (status === 403 && data?.tituloBloqueado === true) {
+      cerrarSesionPorExpiracion(
+        data.message || 'Título minero inactivo. Contáctese con el administrador.',
+      );
+    }
+
     console.error('Error en API:', data || error.message);
     return Promise.reject(error);
   }

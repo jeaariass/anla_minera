@@ -121,6 +121,10 @@ const crearDemo = async (req, res) => {
           modalidad: "DEMO",
           observaciones: `Título de demostración generado automáticamente (${nombre}).`,
           fechaInicio: new Date(),
+          // Vence a los 7 días (último día usable inclusive, ver
+          // demoVencido() en authMiddleware). ADMIN puede extenderla
+          // desde el modal de editar título.
+          fechaVencimiento: new Date(Date.now() + 7 * 86400000),
           centroid: { lat: centro.lat, lng: centro.lng },
         },
       });
@@ -292,6 +296,7 @@ const crearDemo = async (req, res) => {
         numeroTitulo: titulo.numeroTitulo,
         nombre,
         password,
+        fechaVencimiento: titulo.fechaVencimiento,
         usuarios,
         datos: resumenDatos,
       },

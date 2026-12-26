@@ -1405,26 +1405,30 @@ const Usuarios = () => {
             style={{ maxWidth: "560px" }}
           >
             <div className="modal-header">
-              <h2>
-                <Sparkles size={20} /> {demoCreado ? "Demo creado" : "Crear Demo"}
-              </h2>
+              <h3>
+                <Sparkles size={20} />{" "}
+                {demoCreado ? "Demo Creado" : "Crear Demo"}
+              </h3>
               <button className="btn-close" onClick={cerrarModalDemo}>
-                <X size={20} />
+                <X size={22} />
               </button>
             </div>
 
             {!demoCreado ? (
               <form onSubmit={handleCrearDemo} className="modal-form">
-                <p className="seccion-desc">
+                <p className="modal-desc">
                   Genera un título minero de demostración con usuarios por rol
                   (contraseña compartida) y datos de muestra en operación y
                   FRI. Todo queda marcado como DEMO y se puede eliminar por
                   completo después.
                 </p>
                 <div className="form-group">
-                  <label>Nombre del demo / empresa *</label>
+                  <label className="form-label">
+                    Nombre del Demo / Empresa *
+                  </label>
                   <input
                     type="text"
+                    className="form-input"
                     value={formDemo.nombre}
                     onChange={(e) =>
                       setFormDemo((p) => ({ ...p, nombre: e.target.value }))
@@ -1434,9 +1438,10 @@ const Usuarios = () => {
                   />
                 </div>
                 <div className="form-group">
-                  <label>Número de operarios</label>
+                  <label className="form-label">Número de Operarios</label>
                   <input
                     type="number"
+                    className="form-input"
                     min="1"
                     max="10"
                     value={formDemo.numOperarios}
@@ -1448,51 +1453,42 @@ const Usuarios = () => {
                     }
                   />
                 </div>
-                <div className="modal-actions">
+                <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-outline"
                     onClick={cerrarModalDemo}
                   >
-                    Cancelar
+                    <X size={18} /> Cancelar
                   </button>
                   <button
                     type="submit"
                     className="btn btn-primary"
                     disabled={loadingDemo}
                   >
+                    <Sparkles size={18} />{" "}
                     {loadingDemo ? "Generando…" : "Crear Demo"}
                   </button>
                 </div>
               </form>
             ) : (
               <div className="modal-form">
-                <p className="seccion-desc">
+                <p className="modal-desc">
                   ✅ Demo <strong>{demoCreado.numeroTitulo}</strong> creado con{" "}
                   {demoCreado.usuarios.length} usuarios,{" "}
                   {demoCreado.datos?.puntos ?? 0} puntos,{" "}
                   {demoCreado.datos?.paradas ?? 0} paradas y{" "}
                   {demoCreado.datos?.fris ?? 0} FRIs de muestra.
                 </p>
-                <div
-                  style={{
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "8px",
-                    padding: "0.75rem 1rem",
-                    fontSize: "0.9rem",
-                  }}
-                >
-                  <p style={{ margin: "0 0 0.5rem" }}>
+                <div className="demo-credenciales">
+                  <p style={{ marginBottom: "0.5rem" }}>
                     🔑 Contraseña (todos):{" "}
-                    <strong style={{ fontFamily: "monospace" }}>
-                      {demoCreado.password}
-                    </strong>
+                    <strong className="mono">{demoCreado.password}</strong>
                   </p>
                   {demoCreado.usuarios.map((u) => (
-                    <p key={u.id} style={{ margin: "0.15rem 0" }}>
+                    <p key={u.id}>
                       <strong>{u.rol}</strong>:{" "}
-                      <span style={{ fontFamily: "monospace" }}>{u.email}</span>
+                      <span className="mono">{u.email}</span>
                     </p>
                   ))}
                 </div>
@@ -1500,13 +1496,13 @@ const Usuarios = () => {
                   ⚠️ Guarda estas credenciales ahora — la contraseña no se
                   vuelve a mostrar.
                 </p>
-                <div className="modal-actions">
+                <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-outline"
                     onClick={copiarCredenciales}
                   >
-                    <Copy size={16} /> Copiar credenciales
+                    <Copy size={18} /> Copiar Credenciales
                   </button>
                   <button
                     type="button"
