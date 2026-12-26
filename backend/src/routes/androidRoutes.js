@@ -9,7 +9,7 @@ const { authMiddleware, permisoMiddleware } = require('../middleware/authMiddlew
 router.use(authMiddleware);
 
 const puedeVerEstadisticas = permisoMiddleware('VER_ESTADISTICAS_OPERATIVAS');
-const puedeRegistrar = permisoMiddleware('CREAR_PUNTO_ACTIVIDAD');
+const puedeRegistrar = permisoMiddleware('CREAR_FORMULARIO_OPERATIVO');
 
 // ============================================
 // RUTAS PARA PUNTOS DE REFERENCIA
