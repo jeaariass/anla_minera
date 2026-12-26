@@ -3,10 +3,15 @@
 
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
-const { puedeAccederATitulo } = require('../utils/permissions');
+const { puedeAccederATitulo, tienePermiso } = require('../utils/permissions');
 
+// Permiso de ruta (permisoMiddleware) ya exige VER_ESTADISTICAS_OPERATIVAS;
+// esto además decide, dentro de ese grupo, si puede ver datos de OTRO usuario.
+// Allowlist, no denylist: solo roles con el permiso, distintos de OPERARIO,
+// pueden ver datos ajenos (evita que un rol nuevo quede abierto por defecto).
 const puedeVerUsuario = (req, usuarioId) =>
-  req.user.rol !== 'OPERARIO' || usuarioId === req.user.id;
+  usuarioId === req.user.id ||
+  (req.user.rol !== 'OPERARIO' && tienePermiso(req.user, 'VER_ESTADISTICAS_OPERATIVAS'));
 
 // ============================================
 // 1. OBTENER PUNTOS DE REFERENCIA POR TÍTULO MINERO
